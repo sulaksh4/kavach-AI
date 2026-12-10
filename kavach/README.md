@@ -16,30 +16,7 @@
 
 ---
 
-## Mid-Route Flash Flood Collaboration Flow
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Operator as Operator / UI
-    participant Monitor as MonitorAgent
-    participant Supervisor as SupervisorAgent
-    participant Routing as RoutingAgent
-    participant Fleet as FleetAgent
-
-    Operator->>Monitor: POST /trigger-hazard (Critical Flash Flood)
-    Monitor-->>Supervisor: Active HazardZone Registered
-    Note over Supervisor,Fleet: Next 1.0s Simulation Tick
-    Supervisor->>Monitor: Inspect EN_ROUTE remaining waypoints
-    Monitor-->>Supervisor: Intersection detected ahead of Truck GPS
-    Supervisor->>Fleet: Set VehicleStatus = REROUTING
-    Supervisor->>Routing: Compute detour from current GPS to SOS target
-    Routing->>Monitor: Verify all detour segments hazard-clear
-    Monitor-->>Routing: Detour perimeter + buffer verified
-    Routing-->>Supervisor: Return safe detour waypoints
-    Supervisor->>Fleet: Update route_waypoints & resume EN_ROUTE
-    Fleet-->>Operator: Broadcast updated GPS, polyline & logs via WS /ws
-```
 
 ---
 
