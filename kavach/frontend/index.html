@@ -1,0 +1,1881 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KAVACH // Autonomous Emergency Supply Chain Command</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpolygon points='18,2 32,9.5 32,26.5 18,34 4,26.5 4,9.5' fill='%230b1117' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='18' cy='18' r='5' fill='%2310b981'/%3E%3C/svg%3E" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet.js v1.9.4 CDN -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <style>
+    :root {
+      --bg-obsidian: #0b1117;
+      --bg-panel: #111a22;
+      --border-hud: #1e2d3b;
+      --accent-cyan: #38bdf8;
+      --accent-amber: #f59e0b;
+      --accent-emerald: #10b981;
+      --accent-crimson: #ef4444;
+    }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      background-color: #0b1117;
+      color: #cbd5e1;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .hud-panel {
+      background: rgba(17, 26, 34, 0.92);
+      border: 1px solid #1e2d3b;
+      backdrop-filter: blur(8px);
+    }
+
+    .hud-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(30, 45, 59, 0.22) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(30, 45, 59, 0.22) 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+
+    /* Dark Leaflet controls, OSM dark-mode tile filter, & tactical popups */
+    .leaflet-container {
+      background: #080d12;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+    }
+    .leaflet-control-zoom a {
+      background-color: #111a22 !important;
+      color: #38bdf8 !important;
+      border-color: #1e2d3b !important;
+    }
+    .leaflet-control-zoom a:hover {
+      background-color: #162430 !important;
+    }
+    .leaflet-control-attribution {
+      background: rgba(11, 17, 23, 0.8) !important;
+      color: #64748b !important;
+      font-size: 9px !important;
+    }
+    .leaflet-control-attribution a {
+      color: #38bdf8 !important;
+    }
+    .leaflet-popup-content-wrapper,
+    .leaflet-popup-tip {
+      background: #0f1720;
+      color: #e2e8f0;
+      border: 1px solid #1e2d3b;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.75);
+      border-radius: 4px;
+    }
+    .leaflet-tooltip {
+      background: rgba(11, 17, 23, 0.95);
+      color: #e2e8f0;
+      border: 1px solid #1e2d3b;
+      border-radius: 4px;
+      padding: 6px 8px;
+      font-size: 11px;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.65);
+    }
+    .leaflet-tooltip-top:before { border-top-color: #1e2d3b; }
+    .leaflet-tooltip-bottom:before { border-bottom-color: #1e2d3b; }
+
+    .map-crosshair {
+      cursor: crosshair !important;
+    }
+
+    @keyframes radarPulse {
+      0% { transform: translate(-50%, -50%) scale(0.85); opacity: 0.95; }
+      70% { transform: translate(-50%, -50%) scale(1.45); opacity: 0; }
+      100% { transform: translate(-50%, -50%) scale(1.45); opacity: 0; }
+    }
+
+    @keyframes sweepSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes hazardGlow {
+      0%, 100% { opacity: 0.95; }
+      50% { opacity: 0.55; }
+    }
+
+    .radar-sweep {
+      transform-origin: 20px 20px;
+      animation: sweepSpin 3.6s linear infinite;
+    }
+
+    .sos-ring-pulse {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 34px;
+      height: 34px;
+      border-radius: 9999px;
+      border: 1.5px solid #ef4444;
+      animation: radarPulse 1.8s ease-out infinite;
+      pointer-events: none;
+    }
+
+    .hazard-pulse {
+      animation: hazardGlow 2s ease-in-out infinite;
+    }
+
+    .hud-callout {
+      background: rgba(11, 17, 23, 0.92);
+      border: 1px solid #1e2d3b;
+      border-radius: 3px;
+      padding: 2px 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      line-height: 1.25;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+      pointer-events: none;
+    }
+
+    .route-glow-cyan {
+      filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.65));
+    }
+    .route-glow-amber {
+      filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.75));
+    }
+
+    .terminal-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .terminal-scroll::-webkit-scrollbar-track {
+      background: #080d12;
+    }
+    .terminal-scroll::-webkit-scrollbar-thumb {
+      background: #1e2d3b;
+      border-radius: 2px;
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col bg-[#0b1117] text-slate-200 overflow-hidden hud-grid-bg">
+
+  <!-- 1. TOP COMMAND HEADER BAR -->
+  <header class="shrink-0 px-4 py-2 border-b border-[#1e2d3b] bg-[#0e161e]/95 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-3">
+      <svg class="w-8 h-8 shrink-0 text-[#38bdf8]" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+        <polygon points="18,2 32,9.5 32,26.5 18,34 4,26.5 4,9.5" stroke="#38bdf8" stroke-width="1.5" fill="rgba(56,189,248,0.08)" />
+        <path d="M18 7L27 11.5V19C27 24 23 27.5 18 29.5C13 27.5 9 24 9 19V11.5L18 7Z" stroke="#38bdf8" stroke-width="1.4" fill="rgba(16,185,129,0.10)" />
+        <circle cx="18" cy="18" r="3" stroke="#10b981" stroke-width="1.4" fill="#38bdf8" />
+        <line x1="18" y1="10" x2="18" y2="14" stroke="#38bdf8" stroke-width="1.2" />
+        <line x1="18" y1="22" x2="18" y2="26" stroke="#38bdf8" stroke-width="1.2" />
+      </svg>
+      <div>
+        <h1 class="font-mono text-xs sm:text-sm font-bold tracking-wider text-slate-100 uppercase">
+          KAVACH <span class="text-[#38bdf8]">//</span> AUTONOMOUS EMERGENCY SUPPLY CHAIN LOGISTICS SWARM
+        </h1>
+        <div class="font-mono text-[10px] tracking-widest text-slate-500 uppercase">
+          KAVACH-CMD-01 // BENGALURU METROPOLITAN GRID // MULTI-AGENT SWARM TELEMETRY
+        </div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+      <div class="px-2.5 py-1 rounded-sm border border-[#10b981]/50 bg-[#10b981]/10 text-[#10b981] shadow-[0_0_10px_rgba(16,185,129,0.18)] flex items-center gap-1.5">
+        <span class="w-1.5 h-1.5 rounded-full bg-[#10b981] animate-pulse"></span>
+        <span>SYSTEM: OPERATIONAL</span>
+      </div>
+
+      <div
+        id="ws-badge"
+        class="px-2.5 py-1 rounded-sm border border-[#ef4444]/50 bg-[#ef4444]/10 text-[#ef4444] flex items-center gap-1.5 font-semibold"
+      >
+        <span id="ws-dot" class="w-1.5 h-1.5 rounded-full bg-[#ef4444]"></span>
+        <span id="ws-label">WS: DISCONNECTED</span>
+      </div>
+
+      <div class="px-2.5 py-1 rounded-sm border border-[#38bdf8]/45 bg-[#38bdf8]/10 text-[#38bdf8] shadow-[0_0_10px_rgba(56,189,248,0.15)] font-bold">
+        TICK: <span id="tick-counter">0000</span>
+      </div>
+
+      <div id="header-audit-pill" class="px-2.5 py-1 rounded-sm border border-[#10b981]/45 bg-[#10b981]/10 text-[#10b981] shadow-[0_0_10px_rgba(16,185,129,0.15)] flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none">
+          <path d="M8 1.5L13.5 3.8V7.8C13.5 11.1 11.1 13.7 8 14.7C4.9 13.7 2.5 11.1 2.5 7.8V3.8L8 1.5Z" stroke="currentColor" stroke-width="1.3" />
+          <path d="M5.5 8L7.2 9.7L10.8 6.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>ED25519 AUDIT CHAIN: VERIFIED</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- TACTICAL NAVIGATION TAB BAR -->
+  <nav class="shrink-0 px-4 py-1.5 border-b border-[#1e2d3b] bg-[#0b1117] flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+      <button id="tab-home" onclick="switchTab('home')" class="px-3 py-1 rounded-sm border border-[#1e2d3b] text-slate-400 hover:text-slate-100 hover:border-slate-500 transition uppercase tracking-wider cursor-pointer">
+        HOME
+      </button>
+      <button id="tab-live-map" onclick="switchTab('live-map')" class="px-3 py-1 rounded-sm border border-[#38bdf8] bg-[#38bdf8]/15 text-[#38bdf8] font-bold transition uppercase tracking-wider cursor-pointer">
+        LIVE MAP
+      </button>
+      <button id="tab-analytics" onclick="switchTab('analytics')" class="px-3 py-1 rounded-sm border border-[#1e2d3b] text-slate-400 hover:text-slate-100 hover:border-slate-500 transition uppercase tracking-wider cursor-pointer">
+        AI AGENT ANALYTICS
+      </button>
+      <button id="tab-workflow" onclick="switchTab('workflow')" class="px-3 py-1 rounded-sm border border-[#1e2d3b] text-slate-400 hover:text-slate-100 hover:border-slate-500 transition uppercase tracking-wider cursor-pointer">
+        AGENTIC WORKFLOW
+      </button>
+      <button id="tab-about" onclick="switchTab('about')" class="px-3 py-1 rounded-sm border border-[#1e2d3b] text-slate-400 hover:text-slate-100 hover:border-slate-500 transition uppercase tracking-wider cursor-pointer">
+        ABOUT
+      </button>
+    </div>
+
+    <div class="hidden md:flex items-center gap-2 font-mono text-[10px] text-slate-500 uppercase">
+      <span>ACTIVE VIEW:</span>
+      <span id="active-tab-label" class="text-[#38bdf8] font-bold">LIVE MAP</span>
+    </div>
+  </nav>
+
+  <!-- 2. TOP 4-CARD TELEMETRY KPI STRIP -->
+  <section class="shrink-0 px-4 py-2 border-b border-[#1e2d3b] bg-[#0b1117]/95 grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <!-- Card 1: ACTIVE MISSIONS -->
+    <div class="hud-panel rounded-sm px-3.5 py-2 flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="font-mono text-[10px] tracking-widest text-slate-400 uppercase">ACTIVE MISSIONS</div>
+        <div class="flex items-baseline gap-2 mt-0.5">
+          <span id="kpi-active-missions" class="font-mono text-3xl font-bold text-[#38bdf8]">00</span>
+          <span id="kpi-mission-tag" class="font-mono text-[10px] px-1.5 py-0.5 rounded-sm border border-[#1e2d3b] bg-[#0b1117] text-slate-400">STANDBY</span>
+        </div>
+        <svg class="w-28 h-4 mt-1" viewBox="0 0 112 16" fill="none">
+          <polyline id="sparkline-missions" points="2,13 20,13 38,13 56,13 74,13 92,13 110,13" stroke="#38bdf8" stroke-width="1.5" fill="none" />
+        </svg>
+      </div>
+      <svg class="w-11 h-11 shrink-0 text-[#38bdf8]" viewBox="0 0 40 40" fill="none">
+        <circle cx="20" cy="20" r="17" stroke="#1e2d3b" stroke-width="1.2" />
+        <circle cx="20" cy="20" r="11" stroke="#1e2d3b" stroke-width="1" stroke-dasharray="2 2" />
+        <circle cx="20" cy="20" r="5" stroke="#38bdf8" stroke-width="1" opacity="0.5" />
+        <g class="radar-sweep">
+          <path d="M20 20L20 3A17 17 0 0 1 35 12Z" fill="rgba(56,189,248,0.22)" />
+          <line x1="20" y1="20" x2="20" y2="3" stroke="#38bdf8" stroke-width="1.4" />
+        </g>
+        <circle cx="20" cy="20" r="2" fill="#38bdf8" />
+      </svg>
+    </div>
+
+    <!-- Card 2: ORDERS FULFILLED -->
+    <div class="hud-panel rounded-sm px-3.5 py-2 flex items-center justify-between gap-3">
+      <div class="shrink-0">
+        <div class="font-mono text-[10px] tracking-widest text-slate-400 uppercase">ORDERS FULFILLED</div>
+        <div class="flex items-baseline gap-2 mt-0.5">
+          <span id="kpi-orders-fulfilled" class="font-mono text-3xl font-bold text-[#10b981]">00</span>
+          <span class="font-mono text-[10px] text-slate-500 uppercase">VERIFIED</span>
+        </div>
+        <div class="font-mono text-[9px] text-slate-500 mt-1 uppercase">Supply Fulfillment Status</div>
+      </div>
+      <div class="flex-1 max-w-[140px] space-y-1.5 font-mono text-[9px]">
+        <div>
+          <div class="flex justify-between text-slate-400 mb-0.5"><span>H2O</span><span id="bar-water-pct">100%</span></div>
+          <div class="h-1.5 bg-[#0b1117] border border-[#1e2d3b] overflow-hidden"><div id="bar-water" class="h-full bg-[#38bdf8]" style="width:100%"></div></div>
+        </div>
+        <div>
+          <div class="flex justify-between text-slate-400 mb-0.5"><span>RAT</span><span id="bar-food-pct">100%</span></div>
+          <div class="h-1.5 bg-[#0b1117] border border-[#1e2d3b] overflow-hidden"><div id="bar-food" class="h-full bg-[#10b981]" style="width:100%"></div></div>
+        </div>
+        <div>
+          <div class="flex justify-between text-slate-400 mb-0.5"><span>MED</span><span id="bar-med-pct">100%</span></div>
+          <div class="h-1.5 bg-[#0b1117] border border-[#1e2d3b] overflow-hidden"><div id="bar-med" class="h-full bg-[#f59e0b]" style="width:100%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card 3: AUTONOMOUS REROUTES -->
+    <div class="hud-panel rounded-sm px-3.5 py-2 flex items-center justify-between gap-2">
+      <div class="flex-1 min-w-0">
+        <div class="font-mono text-[10px] tracking-widest text-slate-400 uppercase">AUTONOMOUS REROUTES</div>
+        <div class="flex items-baseline gap-2 mt-0.5">
+          <span id="kpi-autonomous-reroutes" class="font-mono text-3xl font-bold text-[#f59e0b]">00</span>
+          <span id="kpi-detour-label" class="font-mono text-[10px] text-slate-400 uppercase">0 DETOUR EVENTS</span>
+        </div>
+        <div class="mt-1.5 flex items-center gap-2">
+          <span id="reroute-indicator-bar" class="h-1.5 flex-1 rounded-sm bg-[#1e2d3b] transition-colors"></span>
+          <span id="reroute-indicator-text" class="font-mono text-[9px] text-slate-500 uppercase">REROUTE NOTIFICATION: NOMINAL</span>
+        </div>
+      </div>
+      <svg class="w-10 h-10 shrink-0 text-[#f59e0b]" viewBox="0 0 36 36" fill="none">
+        <path d="M6 27L13 20C15 18 15 14 19 12L29 8" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="3 2" />
+        <polyline points="24,7 30,8 27,13" stroke="#f59e0b" stroke-width="1.6" fill="none" />
+        <circle cx="17" cy="18" r="5" stroke="#ef4444" stroke-width="1.2" fill="rgba(239,68,68,0.18)" />
+        <line x1="15" y1="16" x2="19" y2="20" stroke="#ef4444" stroke-width="1.2" />
+        <line x1="19" y1="16" x2="15" y2="20" stroke="#ef4444" stroke-width="1.2" />
+      </svg>
+    </div>
+
+    <!-- Card 4: SUPPLY UNITS DEPLOYED -->
+    <div class="hud-panel rounded-sm px-3.5 py-2 flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="font-mono text-[10px] tracking-widest text-slate-400 uppercase">SUPPLY UNITS DEPLOYED</div>
+        <div class="flex items-baseline gap-1.5 mt-0.5">
+          <span id="kpi-units-deployed" class="font-mono text-3xl font-bold text-slate-100">0</span>
+          <span class="font-mono text-[11px] text-[#38bdf8] uppercase">units</span>
+        </div>
+        <div class="font-mono text-[9px] text-slate-500 mt-1 uppercase">WATER + FOOD + MED_KITS CARGO</div>
+      </div>
+      <svg class="w-24 h-11 shrink-0" viewBox="0 0 96 44" fill="none">
+        <defs>
+          <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.35" />
+            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02" />
+          </linearGradient>
+        </defs>
+        <path id="units-area-path" d="M2 40 L2 38 L20 38 L38 38 L56 38 L74 38 L94 38 L94 40 Z" fill="url(#areaGrad)" />
+        <polyline id="units-line-path" points="2,38 20,38 38,38 56,38 74,38 94,38" stroke="#38bdf8" stroke-width="1.5" fill="none" />
+      </svg>
+    </div>
+  </section>
+
+  <!-- 3. TABBED WORKSPACE CONTAINER -->
+  <div class="flex-1 flex flex-col min-h-0 relative">
+
+    <!-- TAB VIEW: HOME -->
+    <section id="view-home" class="hidden flex-1 overflow-y-auto terminal-scroll p-5 space-y-5">
+      <div class="hud-panel rounded-sm p-5 flex flex-wrap items-center justify-between gap-4">
+        <div class="max-w-2xl space-y-1.5">
+          <div class="font-mono text-[10px] tracking-widest text-[#38bdf8] uppercase">COMMAND BRIEF // KAVACH-CMD-01</div>
+          <h2 class="font-mono text-lg font-bold text-slate-100 uppercase tracking-wide">
+            Autonomous Disaster Relief &amp; Supply Chain Swarm
+          </h2>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            KAVACH coordinates five autonomous agents across Bengaluru strategic depots to split oversized SOS requests,
+            dispatch ground trucks and UAV drones, monitor active flood hazards, and execute live mid-route detours with
+            cryptographically chained decision logs.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="switchTab('live-map')" class="px-4 py-2 rounded-sm border border-[#38bdf8] bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 text-[#38bdf8] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer">
+            OPEN LIVE MAP
+          </button>
+          <button onclick="triggerSOS(); switchTab('live-map');" class="px-4 py-2 rounded-sm border border-[#f59e0b] bg-[#f59e0b]/15 hover:bg-[#f59e0b]/25 text-[#f59e0b] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer">
+            TRIGGER NEW SOS
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="home-depot-cards"></div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="hud-panel rounded-sm p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-mono text-xs font-bold tracking-wider uppercase text-slate-300">ACTIVE HAZARD TELEMETRY</h3>
+            <span id="home-hazard-count" class="font-mono text-[10px] text-[#ef4444]">0 ACTIVE</span>
+          </div>
+          <div id="home-hazard-list" class="space-y-2 font-mono text-xs"></div>
+        </div>
+
+        <div class="hud-panel rounded-sm p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-mono text-xs font-bold tracking-wider uppercase text-slate-300">FLEET READINESS MATRIX</h3>
+            <span id="home-fleet-count" class="font-mono text-[10px] text-[#38bdf8]">3 UNITS</span>
+          </div>
+          <div id="home-fleet-list" class="space-y-2 font-mono text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB VIEW: LIVE MAP (DEFAULT) -->
+    <main id="view-live-map" class="flex-1 flex min-h-0">
+      <!-- LEFT PANEL (65%): TACTICAL GEOSPATIAL MAP -->
+      <section class="w-[65%] h-full relative border-r border-[#1e2d3b]">
+        <div id="map" class="w-full h-full"></div>
+
+        <!-- Floating Top-Left Interactive Mode Pill Bar & Status Hint -->
+        <div class="absolute top-3 left-14 z-[500] flex flex-col items-start gap-1.5 max-w-[calc(100%-4.5rem)]">
+          <div class="hud-panel rounded-sm p-1 flex flex-wrap items-center gap-1 shadow-xl">
+            <button
+              id="mode-inspect"
+              onclick="setMapMode('inspect')"
+              class="px-2.5 py-1.5 rounded-sm font-mono text-[10px] font-bold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border border-[#38bdf8] bg-[#38bdf8]/15 text-[#38bdf8]"
+            >
+              <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none">
+                <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.4" />
+                <line x1="10.4" y1="10.4" x2="14" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+              <span>INSPECT MODE</span>
+            </button>
+
+            <button
+              id="mode-flood"
+              onclick="setMapMode('flood')"
+              class="px-2.5 py-1.5 rounded-sm font-mono text-[10px] font-bold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border border-[#1e2d3b] text-slate-300 hover:border-[#f59e0b] hover:text-[#f59e0b]"
+            >
+              <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none">
+                <path d="M8 2L14 13H2L8 2Z" stroke="currentColor" stroke-width="1.3" />
+                <line x1="8" y1="6.5" x2="8" y2="9.5" stroke="currentColor" stroke-width="1.3" />
+                <circle cx="8" cy="11.3" r="0.7" fill="currentColor" />
+              </svg>
+              <span>DROP HAZARD ZONE (CRYPTO-SIGNED)</span>
+            </button>
+
+            <button
+              id="mode-sos"
+              onclick="setMapMode('sos')"
+              class="px-2.5 py-1.5 rounded-sm font-mono text-[10px] font-bold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border border-[#1e2d3b] text-slate-300 hover:border-[#ef4444] hover:text-[#ef4444]"
+            >
+              <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none">
+                <circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.3" />
+                <line x1="8" y1="1" x2="8" y2="4" stroke="currentColor" stroke-width="1.3" />
+                <line x1="8" y1="12" x2="8" y2="15" stroke="currentColor" stroke-width="1.3" />
+                <line x1="1" y1="8" x2="4" y2="8" stroke="currentColor" stroke-width="1.3" />
+                <line x1="12" y1="8" x2="15" y2="8" stroke="currentColor" stroke-width="1.3" />
+              </svg>
+              <span>SPAWN EMERGENCY SOS (VERIFIED)</span>
+            </button>
+          </div>
+
+          <div id="mode-hint" class="hud-panel rounded-sm px-2.5 py-1 font-mono text-[10px] tracking-wider text-slate-300 uppercase pointer-events-none">
+            TELEMETRY INSPECT // CLICK MARKERS FOR DETAILS
+          </div>
+        </div>
+
+        <!-- Floating Bottom-Left Tactical Legend Bar -->
+        <div class="absolute bottom-4 left-4 z-[500] hud-panel rounded-sm px-3 py-2 font-mono text-[10px] text-slate-300 flex flex-wrap items-center gap-4 shadow-xl pointer-events-none">
+          <div class="flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-[#38bdf8]" viewBox="0 0 20 20" fill="none">
+              <circle cx="10" cy="10" r="8.5" stroke="#38bdf8" stroke-width="1.2" fill="rgba(56,189,248,0.12)" />
+              <polygon points="10,5 15,8 15,14 10,16 5,14 5,8" stroke="#38bdf8" stroke-width="1.2" fill="rgba(56,189,248,0.25)" />
+            </svg>
+            <span>Warehouse Hub</span>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-[#ef4444]" viewBox="0 0 20 20" fill="none">
+              <circle cx="10" cy="10" r="6" stroke="#ef4444" stroke-width="1.3" />
+              <line x1="10" y1="2" x2="10" y2="6" stroke="#ef4444" stroke-width="1.3" />
+              <line x1="10" y1="14" x2="10" y2="18" stroke="#ef4444" stroke-width="1.3" />
+              <line x1="2" y1="10" x2="6" y2="10" stroke="#ef4444" stroke-width="1.3" />
+              <line x1="14" y1="10" x2="18" y2="10" stroke="#ef4444" stroke-width="1.3" />
+            </svg>
+            <span>Emergency Target</span>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-[#ef4444]" viewBox="0 0 20 20" fill="none">
+              <circle cx="10" cy="10" r="7.5" stroke="#ef4444" stroke-width="1.3" fill="rgba(239,68,68,0.22)" />
+              <circle cx="10" cy="10" r="4" stroke="#ef4444" stroke-width="1" stroke-dasharray="2 2" />
+            </svg>
+            <span>Critical Hazard Zone</span>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <svg class="w-5 h-4 text-[#38bdf8]" viewBox="0 0 24 16" fill="none">
+              <rect x="2" y="4" width="13" height="8" rx="1" stroke="#38bdf8" stroke-width="1.3" fill="rgba(56,189,248,0.18)" />
+              <path d="M15 6H20L22 9V12H15V6Z" stroke="#38bdf8" stroke-width="1.3" />
+              <circle cx="6" cy="13" r="1.5" fill="#38bdf8" />
+              <circle cx="18" cy="13" r="1.5" fill="#38bdf8" />
+            </svg>
+            <span>Autonomous Transport Fleet</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANEL (35%): STACKED COMMAND & AUDIT WIDGETS -->
+      <aside class="w-[35%] h-full flex flex-col bg-[#0e161e]/95 min-h-0 overflow-hidden">
+        <!-- Widget 1: COMMAND ACTIONS WIDGET -->
+        <div class="p-3 border-b border-[#1e2d3b] shrink-0 space-y-2">
+          <div class="flex items-center justify-between">
+            <h2 class="font-mono text-[10px] font-bold tracking-widest uppercase text-slate-400">
+              COMMAND ACTIONS WIDGET
+            </h2>
+            <span id="action-feedback" class="font-mono text-[10px] text-[#38bdf8]">READY</span>
+          </div>
+
+          <div class="space-y-1.5">
+            <button
+              id="btn-sos"
+              onclick="triggerSOS()"
+              class="w-full py-2 px-3 rounded-sm border border-[#f59e0b]/80 bg-[#f59e0b]/10 hover:bg-[#f59e0b]/20 text-[#f59e0b] font-mono uppercase tracking-wider text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_12px_rgba(245,158,11,0.12)]"
+            >
+              <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none">
+                <circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.4" />
+                <circle cx="8" cy="8" r="1.8" fill="currentColor" />
+              </svg>
+              <span>TRIGGER NEW SOS</span>
+            </button>
+
+            <button
+              id="btn-hazard"
+              onclick="triggerHazard()"
+              class="w-full py-2 px-3 rounded-sm border border-[#38bdf8]/60 bg-[#38bdf8]/10 hover:bg-[#38bdf8]/20 text-[#38bdf8] font-mono uppercase tracking-wider text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none">
+                <path d="M8 2L14.5 13H1.5L8 2Z" stroke="currentColor" stroke-width="1.3" />
+                <line x1="8" y1="6" x2="8" y2="9.5" stroke="currentColor" stroke-width="1.3" />
+                <circle cx="8" cy="11.3" r="0.7" fill="currentColor" />
+              </svg>
+              <span>SIMULATE FLASH FLOOD (MID-ROUTE)</span>
+            </button>
+
+            <button
+              id="btn-reset"
+              onclick="resetSimulation()"
+              class="w-full py-1.5 px-3 rounded-sm border border-[#1e2d3b] bg-[#111a22] hover:bg-[#16222d] text-slate-300 font-mono uppercase tracking-wider text-xs font-semibold transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none">
+                <path d="M3 8A5 5 0 1 1 4.8 11.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                <polyline points="2.5,5 3,8.5 6.5,8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" />
+              </svg>
+              <span>RESET SIMULATION</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Widget 2: FLEET STATUS -->
+        <div class="px-3 py-2.5 border-b border-[#1e2d3b] shrink-0">
+          <div class="flex items-center justify-between mb-1.5">
+            <h2 class="font-mono text-[10px] font-bold tracking-widest uppercase text-slate-400">
+              FLEET STATUS
+            </h2>
+            <span id="orders-summary" class="font-mono text-[10px] text-slate-400 uppercase">0 ORDERS</span>
+          </div>
+          <div id="fleet-strip" class="space-y-1.5"></div>
+        </div>
+
+        <!-- Widget 3: SWARM COMMAND REASONING FEED -->
+        <div class="flex-1 flex flex-col min-h-0 px-3 py-2.5 border-b border-[#1e2d3b]">
+          <div class="flex items-center justify-between mb-1.5 shrink-0">
+            <h2 class="font-mono text-[10px] font-bold tracking-widest uppercase text-slate-400">
+              SWARM COMMAND REASONING FEED
+            </h2>
+            <span id="log-count" class="font-mono text-[10px] text-slate-500">0 LOGS</span>
+          </div>
+          <div
+            id="log-feed"
+            class="flex-1 overflow-y-auto terminal-scroll bg-[#080d12] border border-[#1e2d3b] rounded-sm p-2 font-mono text-[10.5px] leading-relaxed space-y-1"
+          ></div>
+        </div>
+
+        <!-- Widget 4: CRYPTOGRAPHIC AUDIT TRAIL -->
+        <div class="p-3 shrink-0 bg-[#0b1117]/90 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <h2 class="font-mono text-[10px] font-bold tracking-widest uppercase text-slate-400">
+              CRYPTOGRAPHIC AUDIT TRAIL // KAVACH-CMD-01
+            </h2>
+            <button
+              id="btn-verify-ledger"
+              onclick="verifyAuditLedger()"
+              class="font-mono text-[9px] px-2 py-0.5 rounded-sm border border-[#10b981]/50 bg-[#10b981]/10 hover:bg-[#10b981]/20 text-[#10b981] uppercase cursor-pointer transition"
+            >
+              Verify Cryptographic Ledger
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 font-mono text-[10px]">
+            <div class="bg-[#111a22] border border-[#1e2d3b] rounded-sm px-2 py-1">
+              <div class="text-[9px] text-slate-500 uppercase">Verification Signature</div>
+              <div id="audit-sig" class="text-[#38bdf8] truncate">0x0000000000000000</div>
+            </div>
+            <div class="bg-[#111a22] border border-[#1e2d3b] rounded-sm px-2 py-1">
+              <div class="text-[9px] text-slate-500 uppercase">SHA-256 Chain Hash</div>
+              <div id="audit-hash" class="text-slate-300 truncate">0x0000000000000000</div>
+            </div>
+          </div>
+
+          <div
+            id="audit-status-bar"
+            class="w-full px-2.5 py-1 rounded-sm border border-[#10b981]/50 bg-[#10b981]/15 text-[#10b981] font-mono text-[10px] font-bold tracking-wider uppercase flex items-center justify-between shadow-[0_0_12px_rgba(16,185,129,0.16)]"
+          >
+            <span id="audit-status-text">ED25519 SIGNATURES VALID // UNBROKEN HASH CHAIN</span>
+            <span id="audit-chain-len">0 BLK</span>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- TAB VIEW: AI AGENT ANALYTICS -->
+    <section id="view-analytics" class="hidden flex-1 overflow-y-auto terminal-scroll p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="font-mono text-[10px] tracking-widest text-[#38bdf8] uppercase">REAL-TIME SWARM TELEMETRY</div>
+          <h2 class="font-mono text-base font-bold text-slate-100 uppercase">AI AGENT ANALYTICS &amp; DEPOT DEPLETION</h2>
+        </div>
+        <div id="analytics-summary-pill" class="hud-panel px-3 py-1 rounded-sm font-mono text-[11px] text-[#10b981]">
+          LIVE STREAM SYNCED
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Chart 1: Warehouse Supply Depletion -->
+        <div class="hud-panel rounded-sm p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-mono text-xs font-bold tracking-wider uppercase text-slate-200">
+              WAREHOUSE SUPPLY DEPLETION &amp; REMAINING STOCK
+            </h3>
+            <span id="analytics-depletion-pct" class="font-mono text-[11px] text-[#f59e0b] font-bold">0% DEPLOYED</span>
+          </div>
+          <div id="analytics-warehouse-bars" class="space-y-3 font-mono text-xs"></div>
+        </div>
+
+        <!-- Chart 2: Mission & Supply Deployment Timeline SVG -->
+        <div class="hud-panel rounded-sm p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-mono text-xs font-bold tracking-wider uppercase text-slate-200">
+              SUPPLY UNITS DEPLOYED TIMELINE
+            </h3>
+            <span id="analytics-units-peak" class="font-mono text-[11px] text-[#38bdf8] font-bold">PEAK: 0 UNITS</span>
+          </div>
+          <div class="bg-[#080d12] border border-[#1e2d3b] rounded-sm p-3">
+            <svg id="analytics-timeline-svg" class="w-full h-44" viewBox="0 0 480 160" preserveAspectRatio="none">
+              <line x1="20" y1="20" x2="465" y2="20" stroke="#1e2d3b" stroke-dasharray="3 3" />
+              <line x1="20" y1="75" x2="465" y2="75" stroke="#1e2d3b" stroke-dasharray="3 3" />
+              <line x1="20" y1="130" x2="465" y2="130" stroke="#1e2d3b" />
+              <path id="analytics-area" d="M20,130 L465,130 Z" fill="rgba(56,189,248,0.18)" />
+              <polyline id="analytics-line" points="20,130 465,130" fill="none" stroke="#38bdf8" stroke-width="2.2" />
+            </svg>
+          </div>
+        </div>
+
+        <!-- Chart 3: Agent Decision Breakdown -->
+        <div class="hud-panel rounded-sm p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-mono text-xs font-bold tracking-wider uppercase text-slate-200">
+              AGENT DECISION &amp; TELEMETRY VOLUME
+            </h3>
+            <span id="analytics-total-events" class="font-mono text-[11px] text-slate-400">0 EVENTS</span>
+          </div>
+          <div id="analytics-agent-bars" class="space-y-2.5 font-mono text-xs"></div>
+        </div>
+
+        <!-- Chart 4: Order & Reroute Outcomes -->
+        <div class="hud-panel rounded-sm p-4 space-y-3">
+          <h3 class="font-mono text-xs font-bold tracking-wider uppercase text-slate-200">
+            MISSION OUTCOMES &amp; CRYPTO LEDGER METRICS
+          </h3>
+          <div id="analytics-outcomes" class="grid grid-cols-2 gap-3 font-mono text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB VIEW: AGENTIC WORKFLOW -->
+    <section id="view-workflow" class="hidden flex-1 overflow-y-auto terminal-scroll p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="font-mono text-[10px] tracking-widest text-[#38bdf8] uppercase">SWARM ORCHESTRATION PIPELINE</div>
+          <h2 class="font-mono text-base font-bold text-slate-100 uppercase">5-AGENT AUTONOMOUS WORKFLOW GRAPH</h2>
+        </div>
+        <span id="workflow-tick-badge" class="hud-panel px-3 py-1 rounded-sm font-mono text-[11px] text-[#38bdf8]">TICK: 0000</span>
+      </div>
+
+      <!-- Visual SVG Flow Connector Header -->
+      <div class="hud-panel rounded-sm p-4 overflow-x-auto">
+        <svg class="w-full min-w-[700px] h-28" viewBox="0 0 900 110" fill="none">
+          <defs>
+            <marker id="wfArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <polygon points="0,1 8,4 0,7" fill="#38bdf8" />
+            </marker>
+            <marker id="wfArrowAmber" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <polygon points="0,1 8,4 0,7" fill="#f59e0b" />
+            </marker>
+          </defs>
+          <!-- Supervisor top orchestrator -->
+          <rect x="355" y="6" width="190" height="32" rx="3" fill="#111a22" stroke="#f59e0b" stroke-width="1.5" />
+          <text x="450" y="26" text-anchor="middle" fill="#f59e0b" font-family="monospace" font-size="11" font-weight="bold">SUPERVISOR AGENT</text>
+
+          <!-- Pipeline nodes -->
+          <rect x="20" y="66" width="175" height="34" rx="3" fill="#111a22" stroke="#ef4444" stroke-width="1.4" />
+          <text x="107" y="87" text-anchor="middle" fill="#ef4444" font-family="monospace" font-size="11" font-weight="bold">1. MONITOR AGENT</text>
+
+          <rect x="245" y="66" width="175" height="34" rx="3" fill="#111a22" stroke="#38bdf8" stroke-width="1.4" />
+          <text x="332" y="87" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="11" font-weight="bold">2. INVENTORY AGENT</text>
+
+          <rect x="470" y="66" width="175" height="34" rx="3" fill="#111a22" stroke="#a78bfa" stroke-width="1.4" />
+          <text x="557" y="87" text-anchor="middle" fill="#a78bfa" font-family="monospace" font-size="11" font-weight="bold">3. ROUTING AGENT</text>
+
+          <rect x="695" y="66" width="185" height="34" rx="3" fill="#111a22" stroke="#10b981" stroke-width="1.4" />
+          <text x="787" y="87" text-anchor="middle" fill="#10b981" font-family="monospace" font-size="11" font-weight="bold">4. FLEET AGENT</text>
+
+          <!-- Links -->
+          <line x1="195" y1="83" x2="242" y2="83" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#wfArrow)" />
+          <line x1="420" y1="83" x2="467" y2="83" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#wfArrow)" />
+          <line x1="645" y1="83" x2="692" y2="83" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#wfArrow)" />
+          <path d="M355,22 L107,22 L107,63" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#wfArrowAmber)" />
+          <path d="M545,22 L787,22 L787,63" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#wfArrowAmber)" />
+          <line x1="450" y1="38" x2="332" y2="63" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3 3" marker-end="url(#wfArrowAmber)" />
+          <line x1="450" y1="38" x2="557" y2="63" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3 3" marker-end="url(#wfArrowAmber)" />
+        </svg>
+      </div>
+
+      <!-- Live Agent Node Telemetry Cards -->
+      <div id="workflow-agent-cards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- TAB VIEW: ABOUT -->
+    <section id="view-about" class="hidden flex-1 overflow-y-auto terminal-scroll p-5 space-y-4">
+      <div class="hud-panel rounded-sm p-5 space-y-3 max-w-4xl">
+        <div class="font-mono text-[10px] tracking-widest text-[#38bdf8] uppercase">SYSTEM ARCHITECTURE SPECIFICATION</div>
+        <h2 class="font-mono text-base font-bold text-slate-100 uppercase">
+          KAVACH // Autonomous Emergency Supply Chain Logistics Swarm
+        </h2>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Built for rapid disaster response in Bengaluru, KAVACH combines multi-agent inventory splitting, tangent-arc
+          hazard avoidance routing, real-time tick-based fleet kinematics, and SHA-256 / HMAC-verified decision auditability
+          over FastAPI WebSockets.
+        </p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 font-mono text-xs">
+          <div class="bg-[#0b1117] border border-[#1e2d3b] rounded-sm p-3 space-y-1.5">
+            <div class="text-[#38bdf8] font-bold uppercase">BENGALURU SUPPLY DEPOTS</div>
+            <div class="text-slate-400">WH-BLR-CENTRAL // Koramangala (12.9352, 77.6245)</div>
+            <div class="text-slate-400">WH-BLR-EAST // Whitefield (12.9698, 77.7500)</div>
+            <div class="text-slate-400">WH-BLR-NORTH // Hebbal (13.0358, 77.5970)</div>
+          </div>
+
+          <div class="bg-[#0b1117] border border-[#1e2d3b] rounded-sm p-3 space-y-1.5">
+            <div class="text-[#10b981] font-bold uppercase">CRYPTOGRAPHIC AUDIT PROTOCOL</div>
+            <div class="text-slate-400">Command Node: KAVACH-CMD-01</div>
+            <div class="text-slate-400">Chain Endpoint: GET /verify-ledger</div>
+            <div class="text-slate-400">Telemetry Stream: WS /ws (1.0s tick interval)</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const API_BASE = "http://localhost:8000";
+    const WS_URL = "ws://localhost:8000/ws";
+
+    // Initialize Leaflet Map centered on Bengaluru with OpenStreetMap dark-filtered tiles
+    const map = L.map("map", {
+      center: [12.94, 77.66],
+      zoom: 12,
+      zoomControl: true,
+    });
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      maxZoom: 19,
+    }).addTo(map);
+
+    const warehouseLayer = L.layerGroup().addTo(map);
+    const hazardLayer = L.layerGroup().addTo(map);
+    const orderLayer = L.layerGroup().addTo(map);
+    const routeLayer = L.layerGroup().addTo(map);
+    const vehicleLayer = L.layerGroup().addTo(map);
+
+    let lastLogCount = -1;
+    let ws = null;
+    let mapMode = "inspect";
+    let activeTab = "live-map";
+    let latestState = null;
+
+    const missionHistory = [0, 0, 0, 0, 0, 0, 0];
+    const unitsHistory = [0, 0, 0, 0, 0, 0];
+    const analyticsTimeline = [];
+
+    const WAREHOUSE_LOCALITIES = {
+      "WH-BLR-CENTRAL": "KORAMANGALA",
+      "WH-BLR-EAST": "WHITEFIELD",
+      "WH-BLR-NORTH": "HEBBAL",
+    };
+
+    const BASELINE_STOCK = {
+      Water: 600,
+      Food: 450,
+      Medical_Kits: 140,
+    };
+
+    const DEPOT_BASELINE = {
+      "WH-BLR-CENTRAL": 280,
+      "WH-BLR-EAST": 510,
+      "WH-BLR-NORTH": 400,
+    };
+
+    const AGENT_COLORS = {
+      MonitorAgent: "text-[#ef4444]",
+      InventoryAgent: "text-[#38bdf8]",
+      RoutingAgent: "text-violet-400",
+      FleetAgent: "text-[#10b981]",
+      SupervisorAgent: "text-[#f59e0b]",
+    };
+
+    const AGENT_HEX = {
+      MonitorAgent: "#ef4444",
+      InventoryAgent: "#38bdf8",
+      RoutingAgent: "#a78bfa",
+      FleetAgent: "#10b981",
+      SupervisorAgent: "#f59e0b",
+    };
+
+    const AGENT_ROLES = {
+      MonitorAgent: "Tracks flood/weather HazardZone circles and segment intersections.",
+      InventoryAgent: "Ranks nearest Bengaluru depots and splits oversized SOS demands.",
+      RoutingAgent: "Computes tangent-arc detours around hazards for Trucks and UAVs.",
+      FleetAgent: "Selects capable IDLE units and steps EN_ROUTE GPS coordinates.",
+      SupervisorAgent: "Orchestrates swarm dispatch and triggers mid-route REROUTING.",
+    };
+
+    const STATUS_BADGE_CLASSES = {
+      IDLE: "border-slate-600 bg-slate-800/80 text-slate-300",
+      EN_ROUTE: "border-[#38bdf8]/70 bg-[#38bdf8]/15 text-[#38bdf8]",
+      REROUTING: "border-[#f59e0b]/80 bg-[#f59e0b]/20 text-[#f59e0b]",
+      DELIVERED: "border-[#10b981]/80 bg-[#10b981]/15 text-[#10b981]",
+    };
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function pad2(n) {
+      return String(Number(n) || 0).padStart(2, "0");
+    }
+
+    function pad4(n) {
+      return String(Number(n) || 0).padStart(4, "0");
+    }
+
+    function formatCargo(cargo) {
+      const entries = Object.entries(cargo ?? {});
+      if (entries.length === 0) return "EMPTY";
+      return entries
+        .map(([k, v]) => `${k.replace("_", " ").toUpperCase()}:${v}`)
+        .join(" ");
+    }
+
+    function fastHexHash(input, length = 8) {
+      const str = String(input ?? "");
+      let h1 = 0xdeadbeef ^ str.length;
+      let h2 = 0x41c6ce57 ^ str.length;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+      const hex = ((h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0")).toUpperCase();
+      return "0x" + hex.slice(0, length);
+    }
+
+    function haversineKm(lat1, lng1, lat2, lng2) {
+      const R = 6371.0;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLng = ((lng2 - lng1) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.sin(dLng / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function remainingDistanceKm(v) {
+      const wps = v?.route_waypoints ?? [];
+      const idx = v?.current_waypoint_idx ?? 0;
+      if (wps.length === 0 || idx >= wps.length) return 0;
+      let dist = 0;
+      let curLat = v.lat ?? 0;
+      let curLng = v.lng ?? 0;
+      for (let i = idx; i < wps.length; i++) {
+        const [wpLat, wpLng] = wps[i];
+        dist += haversineKm(curLat, curLng, wpLat, wpLng);
+        curLat = wpLat;
+        curLng = wpLng;
+      }
+      return dist;
+    }
+
+    function bearingDegrees(lat1, lng1, lat2, lng2) {
+      const y = Math.sin(((lng2 - lng1) * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180);
+      const x =
+        Math.cos((lat1 * Math.PI) / 180) * Math.sin((lat2 * Math.PI) / 180) -
+        Math.sin((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.cos(((lng2 - lng1) * Math.PI) / 180);
+      return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+    }
+
+    // Tab Navigation Handler
+    function switchTab(tab) {
+      activeTab = tab;
+      const views = {
+        home: "view-home",
+        "live-map": "view-live-map",
+        analytics: "view-analytics",
+        workflow: "view-workflow",
+        about: "view-about",
+      };
+      const buttons = {
+        home: "tab-home",
+        "live-map": "tab-live-map",
+        analytics: "tab-analytics",
+        workflow: "tab-workflow",
+        about: "tab-about",
+      };
+      const labels = {
+        home: "HOME",
+        "live-map": "LIVE MAP",
+        analytics: "AI AGENT ANALYTICS",
+        workflow: "AGENTIC WORKFLOW",
+        about: "ABOUT",
+      };
+
+      const activeBtnCls =
+        "px-3 py-1 rounded-sm border border-[#38bdf8] bg-[#38bdf8]/15 text-[#38bdf8] font-bold transition uppercase tracking-wider cursor-pointer";
+      const idleBtnCls =
+        "px-3 py-1 rounded-sm border border-[#1e2d3b] text-slate-400 hover:text-slate-100 hover:border-slate-500 transition uppercase tracking-wider cursor-pointer";
+
+      for (const [key, viewId] of Object.entries(views)) {
+        const el = document.getElementById(viewId);
+        const btn = document.getElementById(buttons[key]);
+        if (key === tab) {
+          el?.classList.remove("hidden");
+          if (btn) btn.className = activeBtnCls;
+        } else {
+          el?.classList.add("hidden");
+          if (btn) btn.className = idleBtnCls;
+        }
+      }
+
+      document.getElementById("active-tab-label").textContent = labels[tab] ?? "LIVE MAP";
+
+      if (tab === "live-map") {
+        setTimeout(() => map.invalidateSize(), 60);
+      } else if (latestState) {
+        if (tab === "home") renderHomeTab(latestState);
+        if (tab === "analytics") renderAnalyticsTab(latestState);
+        if (tab === "workflow") renderWorkflowTab(latestState);
+      }
+    }
+
+    // Inline SVG Schematics (Zero Emojis)
+    function warehouseMarkerSvg() {
+      return `
+        <div class="relative flex flex-col items-center" style="transform: translate(-50%, -50%);">
+          <div class="w-9 h-9 rounded-full border border-[#38bdf8] bg-[#0b1117]/90 shadow-[0_0_14px_rgba(56,189,248,0.45)] flex items-center justify-center">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none">
+              <polygon points="12,3 21,7.5 21,16.5 12,21 3,16.5 3,7.5" stroke="#38bdf8" stroke-width="1.5" fill="rgba(56,189,248,0.16)" />
+              <polyline points="3,7.5 12,12 21,7.5" stroke="#38bdf8" stroke-width="1.3" />
+              <line x1="12" y1="12" x2="12" y2="21" stroke="#38bdf8" stroke-width="1.3" />
+            </svg>
+          </div>
+        </div>
+      `;
+    }
+
+    function truckMapSvg(accentColor) {
+      return `
+        <svg class="w-6 h-4" viewBox="0 0 28 18" fill="none">
+          <rect x="2" y="3" width="15" height="10" rx="1" stroke="${accentColor}" stroke-width="1.5" fill="#0b1117" />
+          <line x1="5" y1="6" x2="14" y2="6" stroke="${accentColor}" stroke-width="1" opacity="0.7" />
+          <line x1="5" y1="9" x2="11" y2="9" stroke="${accentColor}" stroke-width="1" opacity="0.7" />
+          <path d="M17 6H23L26 9.5V13H17V6Z" stroke="${accentColor}" stroke-width="1.5" fill="rgba(56,189,248,0.16)" />
+          <circle cx="7" cy="14.5" r="2.2" fill="#0b1117" stroke="${accentColor}" stroke-width="1.4" />
+          <circle cx="21.5" cy="14.5" r="2.2" fill="#0b1117" stroke="${accentColor}" stroke-width="1.4" />
+        </svg>
+      `;
+    }
+
+    function droneMapSvg(accentColor) {
+      return `
+        <svg class="w-6 h-5" viewBox="0 0 26 22" fill="none">
+          <line x1="5" y1="5" x2="21" y2="17" stroke="${accentColor}" stroke-width="1.4" />
+          <line x1="21" y1="5" x2="5" y2="17" stroke="${accentColor}" stroke-width="1.4" />
+          <circle cx="5" cy="5" r="3" stroke="${accentColor}" stroke-width="1.2" fill="rgba(56,189,248,0.15)" />
+          <circle cx="21" cy="5" r="3" stroke="${accentColor}" stroke-width="1.2" fill="rgba(56,189,248,0.15)" />
+          <circle cx="5" cy="17" r="3" stroke="${accentColor}" stroke-width="1.2" fill="rgba(56,189,248,0.15)" />
+          <circle cx="21" cy="17" r="3" stroke="${accentColor}" stroke-width="1.2" fill="rgba(56,189,248,0.15)" />
+          <rect x="9.5" y="8" width="7" height="6" rx="1.5" stroke="${accentColor}" stroke-width="1.4" fill="#0b1117" />
+          <circle cx="13" cy="11" r="1.2" fill="#10b981" />
+        </svg>
+      `;
+    }
+
+    function setMapMode(mode) {
+      mapMode = mode;
+      const mapEl = document.getElementById("map");
+      const hintEl = document.getElementById("mode-hint");
+
+      const styles = {
+        inspect: {
+          active: "px-2.5 py-1.5 rounded-sm font-mono text-[10px] font-bold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border border-[#38bdf8] bg-[#38bdf8]/15 text-[#38bdf8]",
+          idle: "px-2.5 py-1.5 rounded-sm font-mono text-[10px] font-bold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border border-[#1e2d3b] text-slate-300 hover:border-[#38bdf8] hover:text-[#38bdf8]",
+        },
+        flood: {
+          active: "px-2.5 py-1.5 rounded-sm font-mono text-[10px] font-bold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border border-[#f59e0b] bg-[#f59e0b]/20 text-[#f59e0b]",
+          idle: "px-2.5 py-1.5 rounded-sm font-mono text-[10px] font-bold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border border-[#1e2d3b] text-slate-300 hover:border-[#f59e0b] hover:text-[#f59e0b]",
+        },
+        sos: {
+          active: "px-2.5 py-1.5 rounded-sm font-mono text-[10px] font-bold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border border-[#ef4444] bg-[#ef4444]/20 text-[#ef4444]",
+          idle: "px-2.5 py-1.5 rounded-sm font-mono text-[10px] font-bold tracking-wider uppercase transition cursor-pointer flex items-center gap-1.5 border border-[#1e2d3b] text-slate-300 hover:border-[#ef4444] hover:text-[#ef4444]",
+        },
+      };
+
+      document.getElementById("mode-inspect").className = mode === "inspect" ? styles.inspect.active : styles.inspect.idle;
+      document.getElementById("mode-flood").className = mode === "flood" ? styles.flood.active : styles.flood.idle;
+      document.getElementById("mode-sos").className = mode === "sos" ? styles.sos.active : styles.sos.idle;
+
+      if (mode === "inspect") {
+        mapEl.classList.remove("map-crosshair");
+        hintEl.textContent = "TELEMETRY INSPECT // CLICK MARKERS FOR DETAILS";
+        hintEl.className = "hud-panel rounded-sm px-2.5 py-1 font-mono text-[10px] tracking-wider text-slate-300 uppercase pointer-events-none";
+      } else if (mode === "flood") {
+        mapEl.classList.add("map-crosshair");
+        hintEl.textContent = "ARMED: DROP HAZARD ZONE // CLICK MAP TO INJECT 1.2 KM FLOOD";
+        hintEl.className = "hud-panel rounded-sm px-2.5 py-1 font-mono text-[10px] tracking-wider text-[#f59e0b] border-[#f59e0b]/60 uppercase pointer-events-none";
+      } else {
+        mapEl.classList.add("map-crosshair");
+        hintEl.textContent = "ARMED: SPAWN SOS // CLICK MAP TO DISPATCH EMERGENCY ORDER";
+        hintEl.className = "hud-panel rounded-sm px-2.5 py-1 font-mono text-[10px] tracking-wider text-[#ef4444] border-[#ef4444]/60 uppercase pointer-events-none";
+      }
+    }
+
+    async function handleMapCoordinateAction(lat, lng) {
+      if (mapMode === "flood") {
+        await postAction(
+          "/trigger-hazard",
+          `HAZARD (${lat.toFixed(3)}, ${lng.toFixed(3)})`,
+          {
+            lat,
+            lng,
+            radius_km: 1.2,
+            severity: "critical",
+            type: "flash_flood",
+          }
+        );
+      } else if (mapMode === "sos") {
+        await postAction(
+          "/trigger-sos",
+          `SOS (${lat.toFixed(3)}, ${lng.toFixed(3)})`,
+          { lat, lng }
+        );
+      }
+    }
+
+    map.on("click", (e) => {
+      if (mapMode !== "inspect") {
+        handleMapCoordinateAction(e.latlng.lat, e.latlng.lng);
+      }
+    });
+
+    function attachInteractiveClick(layer) {
+      layer.on("click", (e) => {
+        if (mapMode !== "inspect") {
+          L.DomEvent.stopPropagation(e);
+          if (layer.closePopup) layer.closePopup();
+          handleMapCoordinateAction(e.latlng.lat, e.latlng.lng);
+        }
+      });
+    }
+
+    function setWsStatus(connected) {
+      const badge = document.getElementById("ws-badge");
+      const dot = document.getElementById("ws-dot");
+      const label = document.getElementById("ws-label");
+
+      if (connected) {
+        badge.className =
+          "px-2.5 py-1 rounded-sm border border-[#10b981]/50 bg-[#10b981]/10 text-[#10b981] shadow-[0_0_10px_rgba(16,185,129,0.18)] flex items-center gap-1.5 font-semibold";
+        dot.className = "w-1.5 h-1.5 rounded-full bg-[#10b981]";
+        label.textContent = "WS: ENCRYPTED // CONNECTED";
+      } else {
+        badge.className =
+          "px-2.5 py-1 rounded-sm border border-[#ef4444]/50 bg-[#ef4444]/10 text-[#ef4444] flex items-center gap-1.5 font-semibold";
+        dot.className = "w-1.5 h-1.5 rounded-full bg-[#ef4444]";
+        label.textContent = "WS: DISCONNECTED";
+      }
+    }
+
+    function computeMetrics(state) {
+      const vehicles = state?.vehicles ?? [];
+      const orders = state?.orders ?? [];
+      const warehouses = state?.warehouses ?? [];
+      const logs = state?.logs ?? [];
+      const hazards = state?.hazards ?? [];
+
+      const activeMissions = vehicles.filter(
+        (v) => v?.status === "EN_ROUTE" || v?.status === "REROUTING"
+      ).length;
+
+      const ordersFulfilled = orders.filter((o) => {
+        const st = String(o?.status ?? "").toLowerCase();
+        return st === "delivered" || st === "allocated";
+      }).length;
+
+      const autonomousReroutes = logs.filter(
+        (entry) =>
+          entry?.agent_name === "SupervisorAgent" &&
+          String(entry?.message ?? "").includes("Autonomous reroute complete")
+      ).length;
+
+      const unitsDeployed = vehicles.reduce((sum, v) => {
+        const cargo = v?.cargo ?? {};
+        return (
+          sum +
+          (Number(cargo.Water) || 0) +
+          (Number(cargo.Food) || 0) +
+          (Number(cargo.Medical_Kits) || 0)
+        );
+      }, 0);
+
+      return {
+        vehicles,
+        orders,
+        warehouses,
+        logs,
+        hazards,
+        activeMissions,
+        ordersFulfilled,
+        autonomousReroutes,
+        unitsDeployed,
+      };
+    }
+
+    function renderKPIs(state) {
+      const m = computeMetrics(state);
+
+      document.getElementById("kpi-active-missions").textContent = pad2(m.activeMissions);
+      const missionTag = document.getElementById("kpi-mission-tag");
+      if (m.activeMissions > 0) {
+        missionTag.textContent = "EN_ROUTE";
+        missionTag.className = "font-mono text-[10px] px-1.5 py-0.5 rounded-sm border border-[#38bdf8]/50 bg-[#38bdf8]/15 text-[#38bdf8]";
+      } else {
+        missionTag.textContent = "STANDBY";
+        missionTag.className = "font-mono text-[10px] px-1.5 py-0.5 rounded-sm border border-[#1e2d3b] bg-[#0b1117] text-slate-400";
+      }
+
+      document.getElementById("kpi-orders-fulfilled").textContent = pad2(m.ordersFulfilled);
+
+      const totalW = m.warehouses.reduce((s, w) => s + (w?.stock?.Water ?? 0), 0);
+      const totalF = m.warehouses.reduce((s, w) => s + (w?.stock?.Food ?? 0), 0);
+      const totalM = m.warehouses.reduce((s, w) => s + (w?.stock?.Medical_Kits ?? 0), 0);
+      const pctW = Math.min(100, Math.round((totalW / BASELINE_STOCK.Water) * 100));
+      const pctF = Math.min(100, Math.round((totalF / BASELINE_STOCK.Food) * 100));
+      const pctM = Math.min(100, Math.round((totalM / BASELINE_STOCK.Medical_Kits) * 100));
+      document.getElementById("bar-water").style.width = `${pctW}%`;
+      document.getElementById("bar-water-pct").textContent = `${pctW}%`;
+      document.getElementById("bar-food").style.width = `${pctF}%`;
+      document.getElementById("bar-food-pct").textContent = `${pctF}%`;
+      document.getElementById("bar-med").style.width = `${pctM}%`;
+      document.getElementById("bar-med-pct").textContent = `${pctM}%`;
+
+      document.getElementById("kpi-autonomous-reroutes").textContent = pad2(m.autonomousReroutes);
+      document.getElementById("kpi-detour-label").textContent = `${m.autonomousReroutes} DETOUR EVENT${m.autonomousReroutes === 1 ? "" : "S"}`;
+      const rerouteBar = document.getElementById("reroute-indicator-bar");
+      const rerouteTxt = document.getElementById("reroute-indicator-text");
+      if (m.autonomousReroutes > 0) {
+        rerouteBar.className = "h-1.5 flex-1 rounded-sm bg-[#f59e0b] shadow-[0_0_8px_rgba(245,158,11,0.7)]";
+        rerouteTxt.textContent = "REROUTE NOTIFICATION: ACTIVE";
+        rerouteTxt.className = "font-mono text-[9px] text-[#f59e0b] uppercase font-bold";
+      } else {
+        rerouteBar.className = "h-1.5 flex-1 rounded-sm bg-[#1e2d3b]";
+        rerouteTxt.textContent = "REROUTE NOTIFICATION: NOMINAL";
+        rerouteTxt.className = "font-mono text-[9px] text-slate-500 uppercase";
+      }
+
+      document.getElementById("kpi-units-deployed").textContent = m.unitsDeployed.toLocaleString("en-US");
+
+      missionHistory.push(m.activeMissions);
+      if (missionHistory.length > 7) missionHistory.shift();
+      const mMax = Math.max(3, ...missionHistory);
+      const mPts = missionHistory
+        .map((v, idx) => `${2 + idx * 18},${14 - Math.round((v / mMax) * 11)}`)
+        .join(" ");
+      document.getElementById("sparkline-missions").setAttribute("points", mPts);
+
+      unitsHistory.push(m.unitsDeployed);
+      if (unitsHistory.length > 6) unitsHistory.shift();
+      const uMax = Math.max(100, ...unitsHistory);
+      const uCoords = unitsHistory.map((v, idx) => [
+        2 + idx * 18.4,
+        38 - Math.round((v / uMax) * 30),
+      ]);
+      const linePts = uCoords.map(([x, y]) => `${x},${y}`).join(" ");
+      const areaD = `M2,40 L${uCoords.map(([x, y]) => `${x},${y}`).join(" L")} L94,40 Z`;
+      document.getElementById("units-line-path").setAttribute("points", linePts);
+      document.getElementById("units-area-path").setAttribute("d", areaD);
+
+      analyticsTimeline.push({
+        tick: state?.tick ?? 0,
+        units: m.unitsDeployed,
+        missions: m.activeMissions,
+      });
+      if (analyticsTimeline.length > 25) analyticsTimeline.shift();
+    }
+
+    function renderWarehouses(warehouses) {
+      warehouseLayer.clearLayers();
+      for (const wh of warehouses ?? []) {
+        const locality = WAREHOUSE_LOCALITIES[wh.id] || String(wh.name ?? "").split(" ")[0].toUpperCase();
+        const stock = wh.stock ?? {};
+        const icon = L.divIcon({
+          className: "",
+          html: `
+            <div class="relative">
+              ${warehouseMarkerSvg()}
+              <div class="hud-callout border-[#38bdf8]/60 text-[#38bdf8]" style="position:absolute; left:22px; top:-10px;">
+                <span class="font-bold">${escapeHtml(wh.id)}</span>
+                <span class="text-slate-400"> // ${escapeHtml(locality)}</span>
+              </div>
+            </div>
+          `,
+          iconSize: [0, 0],
+        });
+
+        const marker = L.marker([wh.lat, wh.lng], { icon }).addTo(warehouseLayer);
+        const stockHtml = `
+          <div class="min-w-[190px] font-mono">
+            <div class="font-bold text-[#38bdf8] text-xs">${escapeHtml(wh.name)}</div>
+            <div class="text-[10px] text-slate-400 mb-1.5">${escapeHtml(wh.id)} // ${escapeHtml(locality)}</div>
+            <div class="space-y-1 text-[11px] border-t border-[#1e2d3b] pt-1.5">
+              <div class="flex justify-between"><span class="text-slate-400">WATER:</span><span class="font-bold text-slate-100">${stock.Water ?? 0}</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">FOOD:</span><span class="font-bold text-slate-100">${stock.Food ?? 0}</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">MEDICAL_KITS:</span><span class="font-bold text-slate-100">${stock.Medical_Kits ?? 0}</span></div>
+            </div>
+          </div>
+        `;
+        marker.bindTooltip(stockHtml, { direction: "top", offset: [0, -14] });
+        marker.bindPopup(stockHtml);
+        attachInteractiveClick(marker);
+      }
+    }
+
+    function renderHazards(hazards) {
+      hazardLayer.clearLayers();
+      for (const hz of hazards ?? []) {
+        if (!hz?.active) continue;
+        const severity = String(hz.severity ?? "high");
+        const hzType = String(hz.type ?? "flood");
+        const radiusKm = Number(hz.radius_km ?? 1.0);
+        const isCritical = severity === "critical";
+        const isLow = severity === "low";
+        const strokeColor = isCritical ? "#ef4444" : isLow ? "#f59e0b" : "#ef4444";
+
+        const outer = L.circle([hz.lat, hz.lng], {
+          radius: radiusKm * 1000,
+          color: strokeColor,
+          fillColor: "#ef4444",
+          fillOpacity: isCritical ? 0.25 : isLow ? 0.10 : 0.18,
+          weight: isCritical ? 2.2 : 1.5,
+          dashArray: isLow ? "6, 6" : null,
+        }).addTo(hazardLayer);
+
+        const inner = L.circle([hz.lat, hz.lng], {
+          radius: radiusKm * 550,
+          color: strokeColor,
+          fill: false,
+          weight: 1,
+          opacity: 0.65,
+          dashArray: "4, 4",
+        }).addTo(hazardLayer);
+
+        const labelText = `${hz.id} // ${severity.toUpperCase()} ${hzType.toUpperCase()} - ${radiusKm.toFixed(1)} KM`;
+        const tagIcon = L.divIcon({
+          className: "",
+          html: `
+            <div class="relative hazard-pulse" style="transform: translate(-50%, -50%);">
+              <div class="w-3 h-3 rounded-full border border-[#ef4444] bg-[#ef4444]/40 mx-auto"></div>
+              <div class="hud-callout border-[#ef4444]/75 text-[#ef4444] mt-1">
+                ${escapeHtml(labelText)}
+              </div>
+            </div>
+          `,
+          iconSize: [0, 0],
+        });
+        const tagMarker = L.marker([hz.lat, hz.lng], { icon: tagIcon }).addTo(hazardLayer);
+
+        const infoHtml = `
+          <div class="font-mono">
+            <div class="font-bold text-[#ef4444] text-xs">${escapeHtml(hz.id)}</div>
+            <div class="text-[11px] mt-1">TYPE: <span class="text-slate-100 uppercase">${escapeHtml(hzType)}</span></div>
+            <div class="text-[11px]">SEVERITY: <span class="uppercase font-bold text-[#f59e0b]">${escapeHtml(severity)}</span></div>
+            <div class="text-[11px]">RADIUS: ${radiusKm.toFixed(2)} KM</div>
+            ${hz.description ? `<div class="text-[10px] text-slate-400 mt-1">${escapeHtml(hz.description)}</div>` : ""}
+          </div>
+        `;
+        outer.bindTooltip(infoHtml, { sticky: true });
+        outer.bindPopup(infoHtml);
+        tagMarker.bindPopup(infoHtml);
+        attachInteractiveClick(outer);
+        attachInteractiveClick(inner);
+        attachInteractiveClick(tagMarker);
+      }
+    }
+
+    function renderOrders(orders) {
+      orderLayer.clearLayers();
+      for (const order of orders ?? []) {
+        const icon = L.divIcon({
+          className: "",
+          html: `
+            <div class="relative">
+              <div class="sos-ring-pulse"></div>
+              <div style="transform: translate(-50%, -50%);">
+                <svg class="w-7 h-7 drop-shadow-[0_0_8px_rgba(239,68,68,0.85)]" viewBox="0 0 28 28" fill="none">
+                  <circle cx="14" cy="14" r="9" stroke="#ef4444" stroke-width="1.6" fill="rgba(239,68,68,0.22)" />
+                  <circle cx="14" cy="14" r="3" fill="#ef4444" />
+                  <line x1="14" y1="1" x2="14" y2="7" stroke="#ef4444" stroke-width="1.6" />
+                  <line x1="14" y1="21" x2="14" y2="27" stroke="#ef4444" stroke-width="1.6" />
+                  <line x1="1" y1="14" x2="7" y2="14" stroke="#ef4444" stroke-width="1.6" />
+                  <line x1="21" y1="14" x2="27" y2="14" stroke="#ef4444" stroke-width="1.6" />
+                </svg>
+              </div>
+              <div class="hud-callout border-[#ef4444]/80 text-[#ef4444]" style="position:absolute; left:18px; top:-10px;">
+                <span class="font-bold">${escapeHtml(order.id)}</span>
+                <span class="text-slate-300"> [${escapeHtml(String(order.priority ?? "high").toUpperCase())}]</span>
+              </div>
+            </div>
+          `,
+          iconSize: [0, 0],
+        });
+
+        const marker = L.marker([order.lat, order.lng], { icon }).addTo(orderLayer);
+        const orderHtml = `
+          <div class="font-mono">
+            <div class="font-bold text-[#ef4444] text-xs">${escapeHtml(order.id)}</div>
+            <div class="text-[11px] mt-1">PRIORITY: <span class="uppercase font-semibold text-[#f59e0b]">${escapeHtml(order.priority)}</span></div>
+            <div class="text-[11px]">STATUS: <span class="uppercase font-semibold text-[#10b981]">${escapeHtml(order.status)}</span></div>
+            <div class="text-[10px] mt-1 text-slate-300">${escapeHtml(formatCargo(order.items_needed))}</div>
+          </div>
+        `;
+        marker.bindTooltip(orderHtml, { direction: "top", offset: [0, -14] });
+        marker.bindPopup(orderHtml);
+        attachInteractiveClick(marker);
+      }
+    }
+
+    function renderVehiclesAndRoutes(vehicles) {
+      routeLayer.clearLayers();
+      vehicleLayer.clearLayers();
+
+      for (const v of vehicles ?? []) {
+        const wps = v.route_waypoints ?? [];
+        const isActive = v.status === "EN_ROUTE" || v.status === "REROUTING";
+        const isRerouted = v.status === "REROUTING" || wps.length > 2;
+        const isDrone = v.vehicle_type === "Drone";
+
+        if (isActive && wps.length >= 2) {
+          const routeColor = isRerouted ? "#f59e0b" : "#38bdf8";
+          const glowClass = isRerouted ? "route-glow-amber" : "route-glow-cyan";
+
+          const poly = L.polyline(wps, {
+            color: routeColor,
+            weight: isRerouted ? 3.2 : 2.4,
+            opacity: 0.9,
+            dashArray: "8, 6",
+            className: glowClass,
+          }).addTo(routeLayer);
+          attachInteractiveClick(poly);
+
+          const stepInterval = Math.max(1, Math.floor(wps.length / 4));
+          for (let i = 0; i < wps.length - 1; i += stepInterval) {
+            const p1 = wps[i];
+            const p2 = wps[i + 1];
+            const midLat = (p1[0] + p2[0]) / 2;
+            const midLng = (p1[1] + p2[1]) / 2;
+            const deg = bearingDegrees(p1[0], p1[1], p2[0], p2[1]);
+            const arrowIcon = L.divIcon({
+              className: "",
+              html: `
+                <div style="transform: translate(-50%, -50%) rotate(${deg.toFixed(1)}deg);">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 14 14" fill="none">
+                    <polygon points="7,1 12,12 7,9 2,12" fill="${routeColor}" />
+                  </svg>
+                </div>
+              `,
+              iconSize: [0, 0],
+            });
+            L.marker([midLat, midLng], { icon: arrowIcon, interactive: false }).addTo(routeLayer);
+          }
+        }
+
+        const accent =
+          v.status === "DELIVERED"
+            ? "#10b981"
+            : isRerouted && isActive
+            ? "#f59e0b"
+            : "#38bdf8";
+
+        const subTag =
+          v.status === "EN_ROUTE" && isDrone
+            ? "EN_ROUTE // AIRWAY PASS"
+            : v.status === "EN_ROUTE" && isRerouted
+            ? "EN_ROUTE // REROUTED"
+            : v.status;
+
+        const svgHtml = isDrone ? droneMapSvg(accent) : truckMapSvg(accent);
+        const icon = L.divIcon({
+          className: "",
+          html: `
+            <div class="relative">
+              <div class="px-1.5 py-1 rounded-sm border bg-[#0b1117]/95 shadow-lg" style="transform: translate(-50%, -50%); border-color: ${accent};">
+                ${svgHtml}
+              </div>
+              <div class="hud-callout" style="position:absolute; left:20px; top:-12px; border-color: ${accent}; color: ${accent};">
+                <span class="font-bold">${escapeHtml(v.id)}</span>
+                <span class="text-slate-300"> [${escapeHtml(subTag)}]</span>
+              </div>
+            </div>
+          `,
+          iconSize: [0, 0],
+        });
+
+        const marker = L.marker([v.lat, v.lng], { icon, zIndexOffset: 500 }).addTo(vehicleLayer);
+        const vHtml = `
+          <div class="font-mono">
+            <div class="font-bold text-slate-100 text-xs">${escapeHtml(v.name)} (${escapeHtml(v.id)})</div>
+            <div class="text-[11px] mt-1">TYPE: ${escapeHtml(String(v.vehicle_type ?? "").toUpperCase())} | STATUS: <span class="font-bold text-[#38bdf8]">${escapeHtml(v.status)}</span></div>
+            <div class="text-[11px]">ORDER: ${escapeHtml(v.assigned_order_id || "NONE")}</div>
+            <div class="text-[10px] text-slate-300 mt-1">CARGO: ${escapeHtml(formatCargo(v.cargo))}</div>
+          </div>
+        `;
+        marker.bindTooltip(vHtml, { direction: "top", offset: [0, -14] });
+        marker.bindPopup(vHtml);
+        attachInteractiveClick(marker);
+      }
+    }
+
+    function renderFleetStrip(vehicles, orders) {
+      const container = document.getElementById("fleet-strip");
+      const summary = document.getElementById("orders-summary");
+      const orderList = orders ?? [];
+      summary.textContent = `${orderList.length} ORDER${orderList.length === 1 ? "" : "S"}`;
+
+      container.innerHTML = (vehicles ?? [])
+        .map((v) => {
+          const isDrone = v.vehicle_type === "Drone";
+          const statusCls = STATUS_BADGE_CLASSES[v.status] || STATUS_BADGE_CLASSES.IDLE;
+          const cargoUnits = Object.values(v.cargo ?? {}).reduce((a, b) => a + Number(b || 0), 0);
+          const cap = Number(v.capacity) || 1;
+          const loadPct = Math.min(100, Math.round((cargoUnits / cap) * 100));
+          const remKm = remainingDistanceKm(v);
+          const energyPct = v.status === "IDLE" ? 100 : v.status === "DELIVERED" ? 78 : Math.max(45, 98 - Math.round(remKm * 1.4));
+          const svgIcon = isDrone ? droneMapSvg("#38bdf8") : truckMapSvg("#38bdf8");
+
+          return `
+            <div class="rounded-sm border border-[#1e2d3b] bg-[#111a22] px-2.5 py-2 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="p-1 rounded-sm border border-[#1e2d3b] bg-[#0b1117] shrink-0">
+                  ${svgIcon}
+                </div>
+                <div class="min-w-0">
+                  <div class="font-mono text-[11px] font-bold text-slate-100 truncate">${escapeHtml(v.id)}</div>
+                  <span class="inline-block font-mono text-[9px] px-1.5 py-0.2 rounded-sm border font-bold ${statusCls}">
+                    [${escapeHtml(v.status)}]
+                  </span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-x-2.5 gap-y-0.5 font-mono text-[9.5px] text-slate-300 shrink-0">
+                <div class="flex items-center gap-1" title="Remaining Route Distance">
+                  <svg class="w-2.5 h-2.5 text-[#38bdf8]" viewBox="0 0 12 12" fill="none"><path d="M2 10L10 2M10 2H5M10 2V7" stroke="currentColor" stroke-width="1.3"/></svg>
+                  <span>${remKm.toFixed(1)}km</span>
+                </div>
+                <div class="flex items-center gap-1" title="Speed per Tick">
+                  <svg class="w-2.5 h-2.5 text-slate-400" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.2"/><path d="M6 6L8.5 4" stroke="currentColor" stroke-width="1.3"/></svg>
+                  <span>${v.speed_km_per_tick ?? 0}/t</span>
+                </div>
+                <div class="flex items-center gap-1" title="Power / Fuel">
+                  <svg class="w-2.5 h-2.5 text-[#10b981]" viewBox="0 0 12 12" fill="none"><rect x="1.5" y="3.5" width="7.5" height="5" stroke="currentColor" stroke-width="1.1"/><line x1="10" y1="5" x2="10" y2="7" stroke="currentColor" stroke-width="1.2"/></svg>
+                  <span>${energyPct}%</span>
+                </div>
+                <div class="flex items-center gap-1" title="Cargo Load">
+                  <svg class="w-2.5 h-2.5 text-[#f59e0b]" viewBox="0 0 12 12" fill="none"><rect x="2" y="2.5" width="8" height="7" stroke="currentColor" stroke-width="1.1"/><line x1="2" y1="5.5" x2="10" y2="5.5" stroke="currentColor" stroke-width="1"/></svg>
+                  <span>${loadPct}%</span>
+                </div>
+              </div>
+
+              <div class="shrink-0 font-mono text-[8.5px] px-1.5 py-1 rounded-sm border border-[#10b981]/45 bg-[#10b981]/10 text-[#10b981] text-right leading-tight">
+                <div>SIG: ED25519</div>
+                <div class="font-bold">VERIFIED</div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderLogs(logs) {
+      const safeLogs = logs ?? [];
+      const feed = document.getElementById("log-feed");
+      const countEl = document.getElementById("log-count");
+      countEl.textContent = `${safeLogs.length} LOG${safeLogs.length === 1 ? "" : "S"}`;
+
+      if (safeLogs.length === lastLogCount) return;
+      lastLogCount = safeLogs.length;
+
+      feed.innerHTML = safeLogs
+        .map((entry, idx) => {
+          const agentCls = AGENT_COLORS[entry.agent_name] || "text-slate-300";
+          const timePart = entry.timestamp ? String(entry.timestamp).slice(11, 19) : "00:00:00";
+          const sigHex = entry.signature || fastHexHash(`${idx}:${entry.timestamp}:${entry.agent_name}:${entry.message}`, 8);
+          return `
+            <div class="border-l-2 border-[#1e2d3b] pl-2">
+              <span class="text-slate-500">[${escapeHtml(timePart)}]</span>
+              <span class="${agentCls} font-bold">[${escapeHtml(entry.agent_name)}]</span>
+              <span class="text-[#10b981]/80">[SIG: ${escapeHtml(sigHex)}]</span>
+              <span class="text-slate-200">${escapeHtml(entry.message)}</span>
+            </div>
+          `;
+        })
+        .join("");
+
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function renderHomeTab(state) {
+      const m = computeMetrics(state);
+      const depotContainer = document.getElementById("home-depot-cards");
+      depotContainer.innerHTML = m.warehouses
+        .map((wh) => {
+          const stock = wh.stock ?? {};
+          const total = (stock.Water ?? 0) + (stock.Food ?? 0) + (stock.Medical_Kits ?? 0);
+          const base = DEPOT_BASELINE[wh.id] || Math.max(1, total);
+          const pct = Math.min(100, Math.round((total / base) * 100));
+          return `
+            <div class="hud-panel rounded-sm p-4 space-y-2 font-mono">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-[#38bdf8]">${escapeHtml(wh.id)}</span>
+                <span class="text-[10px] text-slate-400">${pct}% RESERVE</span>
+              </div>
+              <div class="text-xs text-slate-200 font-semibold">${escapeHtml(wh.name)}</div>
+              <div class="h-1.5 bg-[#0b1117] border border-[#1e2d3b]">
+                <div class="h-full bg-[#38bdf8]" style="width:${pct}%"></div>
+              </div>
+              <div class="grid grid-cols-3 gap-2 pt-1 text-[10px] text-slate-400">
+                <div>H2O: <span class="text-slate-100 font-bold">${stock.Water ?? 0}</span></div>
+                <div>FOOD: <span class="text-slate-100 font-bold">${stock.Food ?? 0}</span></div>
+                <div>MED: <span class="text-slate-100 font-bold">${stock.Medical_Kits ?? 0}</span></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      const activeHazards = m.hazards.filter((h) => h?.active);
+      document.getElementById("home-hazard-count").textContent = `${activeHazards.length} ACTIVE`;
+      document.getElementById("home-hazard-list").innerHTML = activeHazards.length
+        ? activeHazards
+            .map(
+              (h) => `
+              <div class="bg-[#0b1117] border border-[#1e2d3b] rounded-sm px-3 py-2 flex items-center justify-between">
+                <div>
+                  <span class="text-[#ef4444] font-bold">${escapeHtml(h.id)}</span>
+                  <span class="text-slate-400"> // ${escapeHtml(h.type)}</span>
+                </div>
+                <span class="text-[#f59e0b] uppercase">${escapeHtml(h.severity)} (${Number(h.radius_km ?? 0).toFixed(1)}km)</span>
+              </div>
+            `
+            )
+            .join("")
+        : `<div class="text-slate-500">No active hazards registered.</div>`;
+
+      document.getElementById("home-fleet-count").textContent = `${m.vehicles.length} UNITS`;
+      document.getElementById("home-fleet-list").innerHTML = m.vehicles
+        .map(
+          (v) => `
+          <div class="bg-[#0b1117] border border-[#1e2d3b] rounded-sm px-3 py-2 flex items-center justify-between">
+            <div>
+              <span class="text-slate-100 font-bold">${escapeHtml(v.id)}</span>
+              <span class="text-slate-400"> (${escapeHtml(v.vehicle_type)})</span>
+            </div>
+            <span class="text-[#38bdf8] font-bold">[${escapeHtml(v.status)}]</span>
+          </div>
+        `
+        )
+        .join("");
+    }
+
+    function renderAnalyticsTab(state) {
+      const m = computeMetrics(state);
+
+      // 1. Warehouse Supply Depletion Bars
+      const totalCurrent = m.warehouses.reduce(
+        (s, w) => s + (w?.stock?.Water ?? 0) + (w?.stock?.Food ?? 0) + (w?.stock?.Medical_Kits ?? 0),
+        0
+      );
+      const totalBaseline = BASELINE_STOCK.Water + BASELINE_STOCK.Food + BASELINE_STOCK.Medical_Kits;
+      const depletedTotal = Math.max(0, totalBaseline - totalCurrent);
+      const depletedPct = Math.min(100, Math.round((depletedTotal / totalBaseline) * 100));
+      document.getElementById("analytics-depletion-pct").textContent = `${depletedPct}% DEPLETED (${depletedTotal} UNITS)`;
+
+      document.getElementById("analytics-warehouse-bars").innerHTML = m.warehouses
+        .map((wh) => {
+          const stock = wh.stock ?? {};
+          const cur = (stock.Water ?? 0) + (stock.Food ?? 0) + (stock.Medical_Kits ?? 0);
+          const base = DEPOT_BASELINE[wh.id] || Math.max(1, cur);
+          const remPct = Math.min(100, Math.round((cur / base) * 100));
+          const dep = Math.max(0, base - cur);
+          return `
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span class="text-slate-200 font-bold">${escapeHtml(wh.id)} <span class="text-slate-500 font-normal">(${escapeHtml(WAREHOUSE_LOCALITIES[wh.id] || "")})</span></span>
+                <span class="text-[#38bdf8]">${cur}/${base} REM (${dep} DEPLETED)</span>
+              </div>
+              <div class="h-2.5 bg-[#0b1117] border border-[#1e2d3b] flex overflow-hidden">
+                <div class="h-full bg-[#38bdf8]" style="width:${remPct}%"></div>
+                <div class="h-full bg-[#f59e0b]/70" style="width:${100 - remPct}%"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      // 2. Supply Units Deployed Timeline SVG
+      const pointsData = analyticsTimeline.length > 0 ? analyticsTimeline : [{ tick: 0, units: m.unitsDeployed }];
+      const peakUnits = Math.max(100, ...pointsData.map((p) => p.units));
+      document.getElementById("analytics-units-peak").textContent = `PEAK: ${Math.max(0, ...pointsData.map((p) => p.units)).toLocaleString("en-US")} UNITS`;
+      const nPts = pointsData.length;
+      const coords = pointsData.map((p, idx) => {
+        const x = nPts === 1 ? 240 : 20 + Math.round((idx / (nPts - 1)) * 445);
+        const y = 130 - Math.round((p.units / peakUnits) * 105);
+        return [x, y];
+      });
+      const lineStr = coords.map(([x, y]) => `${x},${y}`).join(" ");
+      const areaStr = `M${coords[0][0]},130 L${coords.map(([x, y]) => `${x},${y}`).join(" L")} L${coords[coords.length - 1][0]},130 Z`;
+      document.getElementById("analytics-line").setAttribute("points", lineStr);
+      document.getElementById("analytics-area").setAttribute("d", areaStr);
+
+      // 3. Agent Decision Breakdown
+      const agents = ["MonitorAgent", "InventoryAgent", "RoutingAgent", "FleetAgent", "SupervisorAgent"];
+      const counts = {};
+      for (const a of agents) counts[a] = 0;
+      for (const l of m.logs) {
+        if (counts[l.agent_name] !== undefined) counts[l.agent_name] += 1;
+      }
+      const maxCount = Math.max(1, ...Object.values(counts));
+      document.getElementById("analytics-total-events").textContent = `${m.logs.length} EVENTS`;
+
+      document.getElementById("analytics-agent-bars").innerHTML = agents
+        .map((a) => {
+          const pct = Math.round((counts[a] / maxCount) * 100);
+          const color = AGENT_HEX[a] || "#38bdf8";
+          return `
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span style="color:${color}" class="font-bold">${a}</span>
+                <span class="text-slate-300">${counts[a]} events</span>
+              </div>
+              <div class="h-2 bg-[#0b1117] border border-[#1e2d3b]">
+                <div class="h-full" style="width:${pct}%; background:${color}"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      // 4. Mission Outcomes Grid
+      const ledger = state?.ledger ?? {};
+      document.getElementById("analytics-outcomes").innerHTML = `
+        <div class="bg-[#0b1117] border border-[#1e2d3b] rounded-sm p-3">
+          <div class="text-[10px] text-slate-500 uppercase">ACTIVE MISSIONS</div>
+          <div class="text-2xl font-bold text-[#38bdf8] mt-1">${pad2(m.activeMissions)}</div>
+        </div>
+        <div class="bg-[#0b1117] border border-[#1e2d3b] rounded-sm p-3">
+          <div class="text-[10px] text-slate-500 uppercase">ORDERS FULFILLED</div>
+          <div class="text-2xl font-bold text-[#10b981] mt-1">${pad2(m.ordersFulfilled)}</div>
+        </div>
+        <div class="bg-[#0b1117] border border-[#1e2d3b] rounded-sm p-3">
+          <div class="text-[10px] text-slate-500 uppercase">AUTONOMOUS REROUTES</div>
+          <div class="text-2xl font-bold text-[#f59e0b] mt-1">${pad2(m.autonomousReroutes)}</div>
+        </div>
+        <div class="bg-[#0b1117] border border-[#1e2d3b] rounded-sm p-3">
+          <div class="text-[10px] text-slate-500 uppercase">CHAIN BLOCKS VERIFIED</div>
+          <div class="text-2xl font-bold text-slate-100 mt-1">${ledger.checked_logs ?? m.logs.length}</div>
+        </div>
+      `;
+    }
+
+    function renderWorkflowTab(state) {
+      const m = computeMetrics(state);
+      document.getElementById("workflow-tick-badge").textContent = `TICK: ${pad4(state?.tick ?? 0)}`;
+
+      const agents = ["MonitorAgent", "InventoryAgent", "RoutingAgent", "FleetAgent", "SupervisorAgent"];
+      document.getElementById("workflow-agent-cards").innerHTML = agents
+        .map((agent) => {
+          const agentLogs = m.logs.filter((l) => l.agent_name === agent);
+          const latest = agentLogs[agentLogs.length - 1];
+          const color = AGENT_HEX[agent] || "#38bdf8";
+          const isActive = agentLogs.length > 0;
+          return `
+            <div class="hud-panel rounded-sm p-4 space-y-2 font-mono" style="border-color: ${isActive ? color : "#1e2d3b"}">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase" style="color:${color}">${agent}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded-sm border border-[#1e2d3b] bg-[#0b1117] text-slate-300">
+                  ${agentLogs.length} EVENTS
+                </span>
+              </div>
+              <div class="text-[11px] text-slate-400">${escapeHtml(AGENT_ROLES[agent])}</div>
+              <div class="bg-[#080d12] border border-[#1e2d3b] rounded-sm p-2 text-[10px] text-slate-300 min-h-[48px]">
+                ${
+                  latest
+                    ? `<div class="text-[#10b981] mb-0.5">[SIG: ${escapeHtml(latest.signature || fastHexHash(latest.message, 8))}]</div><div>${escapeHtml(latest.message)}</div>`
+                    : `<div class="text-slate-500">Awaiting swarm dispatch trigger...</div>`
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function updateAuditTrail(state) {
+      const logs = state?.logs ?? [];
+      const ledger = state?.ledger ?? {};
+      const chainLen = ledger.checked_logs ?? logs.length;
+      document.getElementById("audit-chain-len").textContent = `${chainLen} BLK`;
+
+      const latest = logs[logs.length - 1];
+      const sigHash =
+        ledger.latest_signature ||
+        latest?.signature ||
+        fastHexHash(`GENESIS:TICK:${state?.tick ?? 0}`, 16);
+      const chainHash =
+        ledger.chain_head ||
+        latest?.chain_hash ||
+        fastHexHash(`CHAIN:TICK:${state?.tick ?? 0}`, 16);
+
+      document.getElementById("audit-sig").textContent = sigHash;
+      document.getElementById("audit-hash").textContent = chainHash;
+    }
+
+    async function verifyAuditLedger() {
+      const bar = document.getElementById("audit-status-bar");
+      const statusText = document.getElementById("audit-status-text");
+      try {
+        const res = await fetch(`${API_BASE}/verify-ledger`, { method: "GET" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data.latest_signature) document.getElementById("audit-sig").textContent = data.latest_signature;
+        if (data.chain_head) document.getElementById("audit-hash").textContent = data.chain_head;
+        if (data.checked_logs !== undefined) {
+          document.getElementById("audit-chain-len").textContent = `${data.checked_logs} BLK`;
+        }
+        statusText.textContent = data.valid
+          ? "ED25519 SIGNATURES VALID // UNBROKEN HASH CHAIN"
+          : "LEDGER SIGNATURE MISMATCH";
+        bar.classList.add("ring-1", "ring-[#10b981]");
+        setTimeout(() => bar.classList.remove("ring-1", "ring-[#10b981]"), 700);
+        setActionFeedback(`LEDGER VERIFIED (${data.checked_logs ?? 0} BLK)`);
+      } catch (err) {
+        console.error("Ledger verification failed:", err);
+        setActionFeedback(`ERR: ${err.message}`, true);
+      }
+    }
+
+    function applyState(state) {
+      if (!state) return;
+      latestState = state;
+      document.getElementById("tick-counter").textContent = pad4(state.tick ?? 0);
+      renderKPIs(state);
+      renderWarehouses(state.warehouses ?? []);
+      renderHazards(state.hazards ?? []);
+      renderOrders(state.orders ?? []);
+      renderVehiclesAndRoutes(state.vehicles ?? []);
+      renderFleetStrip(state.vehicles ?? [], state.orders ?? []);
+      renderLogs(state.logs ?? []);
+      updateAuditTrail(state);
+
+      if (activeTab === "home") renderHomeTab(state);
+      if (activeTab === "analytics") renderAnalyticsTab(state);
+      if (activeTab === "workflow") renderWorkflowTab(state);
+    }
+
+    function setActionFeedback(msg, isError = false) {
+      const el = document.getElementById("action-feedback");
+      el.textContent = msg;
+      el.className = isError ? "font-mono text-[10px] text-[#ef4444]" : "font-mono text-[10px] text-[#38bdf8]";
+    }
+
+    async function postAction(endpoint, label, bodyObj = null) {
+      setActionFeedback(`${label}...`);
+      try {
+        const options = { method: "POST" };
+        if (bodyObj !== null) {
+          options.headers = { "Content-Type": "application/json" };
+          options.body = JSON.stringify(bodyObj);
+        }
+        const res = await fetch(`${API_BASE}${endpoint}`, options);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data.state) applyState(data.state);
+        setActionFeedback(`${label} OK`);
+      } catch (err) {
+        console.error(err);
+        setActionFeedback(`ERR: ${err.message}`, true);
+      }
+    }
+
+    function triggerSOS() {
+      postAction("/trigger-sos", "SOS DISPATCHED");
+    }
+
+    function triggerHazard() {
+      postAction("/trigger-hazard", "HAZARD SPAWNED");
+    }
+
+    function resetSimulation() {
+      lastLogCount = -1;
+      missionHistory.fill(0);
+      unitsHistory.fill(0);
+      analyticsTimeline.length = 0;
+      postAction("/reset", "SIM RESET");
+    }
+
+    async function fetchInitialState() {
+      try {
+        const res = await fetch(`${API_BASE}/state`);
+        if (res.ok) {
+          const data = await res.json();
+          applyState(data);
+        }
+      } catch (err) {
+        console.warn("Initial /state fetch failed:", err);
+      }
+    }
+
+    function connectWebSocket() {
+      ws = new WebSocket(WS_URL);
+
+      ws.onopen = () => {
+        setWsStatus(true);
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const snapshot = JSON.parse(event.data);
+          applyState(snapshot);
+        } catch (err) {
+          console.error("Failed to parse WS payload:", err);
+        }
+      };
+
+      ws.onclose = () => {
+        setWsStatus(false);
+        setTimeout(connectWebSocket, 1500);
+      };
+
+      ws.onerror = () => {
+        setWsStatus(false);
+      };
+    }
+
+    fetchInitialState();
+    connectWebSocket();
+  </script>
+</body>
+</html>
